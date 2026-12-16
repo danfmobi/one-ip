@@ -5,6 +5,7 @@ import { clientIp, HttpError, inputJson, json, publicIp } from "./http.js";
 import { siteIcon } from "./icons.js";
 import {
   geoIp,
+  hasPartnerProfile,
   ipNetwork,
   ipProfile,
   lookupIp,
@@ -110,6 +111,8 @@ export default {
       }
       if (path.startsWith("/ip/network/")) {
         const ip = publicIp(decodeURIComponent(path.slice(12)));
+        if (!hasPartnerProfile(env))
+          throw new HttpError(503, "公开 IP 健康接口不提供网络拓扑数据");
         return await cachedJson(
           new URL(`/api/ip/network/${encodeURIComponent(ip)}`, url.origin),
           300,
@@ -122,6 +125,8 @@ export default {
       }
       if (path.startsWith("/ip/lookup/")) {
         const ip = publicIp(decodeURIComponent(path.slice(11)));
+        if (!hasPartnerProfile(env))
+          throw new HttpError(503, "未配置授权的完整 IP 查询接口");
         return await cachedJson(
           new URL(`/api/ip/lookup/v2/${encodeURIComponent(ip)}`, url.origin),
           3600,
@@ -131,9 +136,15 @@ export default {
       }
       if (path.startsWith("/ip/profile/")) {
         const ip = publicIp(decodeURIComponent(path.slice(12)));
+        const partner = hasPartnerProfile(env);
+        // Separate cache versions: don't serve old full-profile data as public health.
+        const mode = partner ? "partner" : "public-health";
         return await cachedJson(
-          new URL(`/api/ip/profile/${encodeURIComponent(ip)}`, url.origin),
-          300,
+          new URL(
+            `/api/ip/profile/v3/${mode}/${encodeURIComponent(ip)}`,
+            url.origin,
+          ),
+          partner ? 300 : 900,
           () => ipProfile(ip, env),
         );
       }
@@ -190,8 +201,12 @@ export default {
       }
       throw new HttpError(404, "接口不存在");
     } catch (error) {
-      if (error instanceof HttpError)
-        return json({ error: error.message }, error.status);
+      if (error instanceof HttpError) {
+        const response = json({ error: error.message }, error.status);
+        if (error.status === 429 && Number.isSafeInteger(error.retryAfter))
+          response.headers.set("Retry-After", String(error.retryAfter));
+        return response;
+      }
       if (error instanceof URIError)
         return json({ error: "URL 编码无效" }, 400);
       // Never log visitor IP, request URL, credentials, or upstream error bodies.

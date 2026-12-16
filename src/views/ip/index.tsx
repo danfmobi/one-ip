@@ -19,18 +19,33 @@ export default function IpPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const history = useLookupHistory<IpbotLookup>("ip-tools:ipbot-history:v1");
-  const cached = history.find(ip);
+  const publicHistory = useLookupHistory<IpbotLookup>(
+    "ip-tools:ipbot-public-health-history:v1",
+  );
+  const fullCached = history.find(ip);
+  const publicCached = publicHistory.find(ip);
+  const cached =
+    publicCached && (!fullCached || publicCached.savedAt >= fullCached.savedAt)
+      ? publicCached
+      : fullCached;
   const query = useQuery({
     queryKey: ["lookup-ip-profile", ip],
     enabled: !!ip,
     initialData: cached?.data,
     initialDataUpdatedAt: cached?.savedAt,
     staleTime: 300_000,
+    // Refresh persisted data on entry so a deployment mode change cannot silently
+    // display the previous full report as the current public-health result.
+    refetchOnMount: "always",
     retry: false,
     queryFn: async ({ signal }) => {
       const result = await lookupIpWithFallback(ip, signal);
       // Degraded results must not replace a full cached lookup.
-      if (!result.fallback) history.save(ip, result);
+      if (result.profile._one_ip_source === "public-health") {
+        publicHistory.save(ip, result);
+      } else if (!result.fallback) {
+        history.save(ip, result);
+      }
       return result;
     },
   });
@@ -39,6 +54,14 @@ export default function IpPage() {
   const searchButton = useRef<HTMLButtonElement>(null);
   const searchId = useId();
   const hasResult = Boolean(query.data);
+  const showingPrevious = hasResult && (query.isError || query.isFetching);
+  const recentQueries = [
+    ...new Set(
+      [...history.entries, ...publicHistory.entries]
+        .sort((a, b) => b.savedAt - a.savedAt)
+        .map((entry) => entry.query),
+    ),
+  ];
   useLayoutEffect(() => {
     const panel = searchPanel.current;
     if (!panel) return;
@@ -110,12 +133,12 @@ export default function IpPage() {
     <div className="flex items-center gap-3 pt-2">
       <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto text-[11px] whitespace-nowrap text-muted-foreground [scrollbar-width:none] max-md:gap-2">
         <span className="max-md:shrink-0">
-          {history.entries.length
+          {recentQueries.length
             ? t("common.recentLookups")
             : t("common.suggestedLookups")}
         </span>
-        {(history.entries.length
-          ? history.entries.map((entry) => entry.query)
+        {(recentQueries.length
+          ? recentQueries
           : ["1.1.1.1", "8.8.8.8", "223.5.5.5"]
         )
           .slice(0, 6)
@@ -144,6 +167,15 @@ export default function IpPage() {
     <div className="max-md:min-w-0 max-md:max-w-full [&_[data-slot=input-group]]:![border:0] [&_[data-slot=input-group]]:!bg-muted [&_[data-slot=input-group]]:![box-shadow:none]">
       <h1 className="sr-only">{t("common.ipLookup")}</h1>
       <ErrorNotice error={query.error} />
+      {showingPrevious && (
+        <Alert className="my-4">
+          <AlertDescription>
+            {t("ip.previousResultNotice", [
+              new Date(query.dataUpdatedAt).toLocaleString(),
+            ])}
+          </AlertDescription>
+        </Alert>
+      )}
       {query.data?.fallback && !query.isFetching && (
         <Alert className="my-4">
           <AlertDescription>
@@ -163,6 +195,7 @@ export default function IpPage() {
         <IpDetails
           key={query.data.profile.ip}
           data={query.data}
+          stale={showingPrevious}
           search={search}
           recent={recent}
         />

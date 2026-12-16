@@ -132,10 +132,10 @@ test("ipbot profile is returned as-is for the requested address", async () => {
       return Response.json({ ip: "1.1.1.1", trust_score: 90 });
     },
     async () =>
-      assert.deepEqual(await ipProfile("1.1.1.1", env), {
-        ip: "1.1.1.1",
-        trust_score: 90,
-      }),
+      assert.deepEqual(
+        await ipProfile("1.1.1.1", { IPBOT_ORIGIN: "https://partner.example" }),
+        { ip: "1.1.1.1", trust_score: 90 },
+      ),
   );
 });
 

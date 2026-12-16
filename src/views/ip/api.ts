@@ -1,11 +1,11 @@
 import { t } from "@/i18n";
 import { sameIp } from "@/lib/ip-address";
-import { endpoint } from "@/lib/network";
+import { endpoint, HttpRequestError } from "@/lib/network";
 import type { Geo, Lookup } from "@/lib/types";
 import { adaptIpbot, ipbotProfileSchema, type IpbotLookup } from "./ipbot.ts";
 import type { IpNetwork } from "./route-graph/types.ts";
 
-/** Full ipbot profile, proxied (and edge-cached) by this site's Worker. */
+/** Authorized full profile or public health data, proxied by this site's Worker. */
 export async function lookupIp(ip: string, signal?: AbortSignal) {
   const data = await endpoint<unknown>(
     `/ip/profile/${encodeURIComponent(ip)}`,
@@ -59,6 +59,8 @@ export async function lookupIpWithFallback(ip: string, signal?: AbortSignal) {
     return await lookupIp(ip, signal);
   } catch (error) {
     signal?.throwIfAborted();
+    // Do not make a second upstream request when the provider asks us to slow down.
+    if (error instanceof HttpRequestError && error.status === 429) throw error;
     try {
       return await lookupIpLocation(ip, signal);
     } catch {

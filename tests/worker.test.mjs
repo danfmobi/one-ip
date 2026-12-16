@@ -198,8 +198,91 @@ test("removed DNS endpoints return 404 without querying upstream services", asyn
     },
   );
 });
-const partnerEnv = env;
-const IPBOT_WHITELISTED = "https://ip.huzhihui.com";
+test("public IP profile uses the health API and does not call partner-only detail routes", async () => {
+  const calls = [];
+  await withFetch(
+    async (url, init) => {
+      calls.push(url);
+      assert.equal(init.headers.Origin, undefined);
+      return Response.json({
+        ip: "8.8.8.8",
+        score: 99,
+        status: "good",
+        flags: { vpn: false, proxy: null },
+      });
+    },
+    async () => {
+      const result = await worker.fetch(request("/api/ip/profile/8.8.8.8"), env);
+      assert.equal(result.status, 200);
+      const body = await result.json();
+      assert.equal(body._one_ip_source, "public-health");
+      assert.equal(body.health_score, 99);
+      assert.equal(body.trust_score, undefined);
+      assert.equal(body.is_vpn, false);
+      assert.equal(body.is_proxy, undefined);
+      assert.equal((await worker.fetch(request("/api/ip/network/8.8.8.8"), env)).status, 503);
+      assert.equal((await worker.fetch(request("/api/ip/lookup/8.8.8.8"), env)).status, 503);
+    },
+  );
+  assert.deepEqual(calls, ["https://api.ipbot.net/api/ip/health?ip=8.8.8.8"]);
+});
+test("public health edge cache keeps its own 15-minute entry and separates full profiles", async () => {
+  const original = globalThis.caches;
+  const entries = new Map();
+  const calls = [];
+  globalThis.caches = {
+    default: {
+      match: async (request) => entries.get(request.url)?.clone(),
+      put: async (request, response) => entries.set(request.url, response.clone()),
+    },
+  };
+  try {
+    await withFetch(
+      async (url) => {
+        calls.push(url);
+        return Response.json(
+          url.includes("/health?")
+            ? { ip: "8.8.4.4", score: 80, flags: {} }
+            : { ip: "8.8.4.4", trust_score: 91 },
+        );
+      },
+      async () => {
+        const path = "/api/ip/profile/8.8.4.4";
+        assert.equal((await (await worker.fetch(request(path), env)).json()).health_score, 80);
+        assert.equal((await (await worker.fetch(request(path), env)).json()).health_score, 80);
+        const full = await worker.fetch(request(path), { ...env, IPBOT_ORIGIN: "https://authorized.example" });
+        assert.equal((await full.json()).trust_score, 91);
+      },
+    );
+    assert.equal(calls.length, 2);
+    const entry = [...entries.entries()].find(([url]) => url.includes("/public-health/"));
+    assert.equal(entry?.[1].headers.get("Cache-Control"), "public, max-age=900");
+  } finally {
+    if (original === undefined) delete globalThis.caches;
+    else globalThis.caches = original;
+  }
+});
+test("public health Worker response preserves Retry-After and suppresses a repeated upstream call", async () => {
+  const rateEnv = { ...env, IPBOT_API_URL: "https://public-rate-limit.example" };
+  let calls = 0;
+  await withFetch(
+    async () => {
+      calls += 1;
+      return Response.json({ error: "busy" }, { status: 429, headers: { "Retry-After": "120" } });
+    },
+    async () => {
+      const first = await worker.fetch(request("/api/ip/profile/8.8.8.8"), rateEnv);
+      assert.equal(first.status, 429);
+      assert.equal(Number(first.headers.get("Retry-After")) >= 119, true);
+      const second = await worker.fetch(request("/api/ip/profile/1.1.1.1"), rateEnv);
+      assert.equal(second.status, 429);
+      assert.equal(Number(second.headers.get("Retry-After")) >= 119, true);
+    },
+  );
+  assert.equal(calls, 1);
+});
+const IPBOT_WHITELISTED = "https://authorized.example";
+const partnerEnv = { ...env, IPBOT_ORIGIN: IPBOT_WHITELISTED };
 const startPingRequest = (body) =>
   request("/api/ping/start", {
     method: "POST",

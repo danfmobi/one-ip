@@ -14,8 +14,9 @@ The project uses **Cloudflare Workers with Static Assets**. The `/api/*` routes 
 
 All IP location, network, risk, WHOIS, global ping and service status data comes from [ipbot](https://ipbot.net); the Worker requests it server-side and caches it at the edge.
 
-- No API key is needed. The Worker calls ipbot with `Origin: https://ip.huzhihui.com`; `huzhihui.com` is on ipbot's whitelist (`PARTNER_DOMAINS`), so calls need no session and are not rate limited. Network routing, WHOIS, global ping and service status depend on it. On another domain, set `IPBOT_ORIGIN` to a whitelisted origin; otherwise those features are unavailable and IP location and profiles fall under ipbot's default limits.
+- Full profiles and advanced routes depend on ipbot partner access (`PARTNER_DOMAINS`). Forking does not grant the original author's domain privileges. Network routing, WHOIS, global ping and service status require the appropriate authorization. Set `IPBOT_ORIGIN` only to your own approved origin.
 - `IPBOT_API_URL`: optional, defaults to `https://api.ipbot.net`; change it only for a self-hosted ipbot or local debugging.
+- In this branch, the IP details page defaults to ipbot's documented public `/api/ip/health?ip=…` endpoint, without claiming the original author's Origin or requiring an API key. Public health and full-profile reputation are shown separately, and unknown fields are not treated as safe. The Worker caches results and backs off after a 429 (best effort per warm instance, not a distributed quota). Configure `IPBOT_ORIGIN` for full profiles only when the origin is actually approved. Do not impersonate another site or rotate IPs to avoid limits. Other advanced routes retain the original deployment and authorization requirements; the health API does not replace those datasets.
 
 The browser finds exit IPs by calling `/api/me` directly: IPv4 on `api4.ipbot.net` (A record only) and IPv6 on `api.ipbot.net` (dual-stack through Cloudflare); huzhihui.com subdomains are not rate limited, other domains get ipbot's default limits.
 

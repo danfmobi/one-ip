@@ -65,6 +65,10 @@ export const ipbotProfileSchema = z
     ip: z.string(),
     cidr: optionalText,
     trust_score: optionalNumber,
+    // Health score is not the full-profile reputation score.
+    health_score: optionalNumber,
+    _one_ip_source: z.literal("public-health").optional(),
+    _one_ip_checked_at: optionalText,
     latitude: optionalNumber,
     longitude: optionalNumber,
     timezone: optionalText,
@@ -188,7 +192,10 @@ export function threatLabels(data: IpbotProfile, riskOnly = false): string[] {
     .map((label) => label.trim());
 }
 export function adaptIpbot(data: IpbotProfile): IpbotLookup {
-  const sources: Geo[] = (data.geo_sources ?? []).map((g) => ({
+  const publicHealth = data._one_ip_source === "public-health";
+  const sourceName = publicHealth ? "ipbot / Public Health API" : "ipbot";
+  const locationSources = publicHealth ? [] : (data.geo_sources ?? []);
+  const sources: Geo[] = locationSources.map((g) => ({
     ip: data.ip,
     source: `ipbot / ${g.src ?? "—"}`,
     country: g.country,
@@ -228,12 +235,20 @@ export function adaptIpbot(data: IpbotProfile): IpbotLookup {
       latitude: coordinates?.latitude,
       longitude: coordinates?.longitude,
       timezone: data.timezone,
-      source: "ipbot",
+      source: sourceName,
     },
     sources,
     risk: {
-      available: true,
-      source: "ipbot",
+      available:
+        !publicHealth ||
+        [
+          data.is_vpn,
+          data.is_proxy,
+          data.is_tor,
+          data.is_crawler,
+          data.is_abuser,
+        ].some((value) => typeof value === "boolean"),
+      source: sourceName,
       vpn: data.is_vpn,
       proxy: data.is_proxy,
       tor: data.is_tor,

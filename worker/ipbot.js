@@ -1,4 +1,5 @@
 import { HttpError, publicIp, upstream } from "./http.js";
+import { publicHealthProfile } from "./ipbot-health.js";
 
 /**
  * ipbot (https://ipbot.net) is the only data source: IP data, Global Ping (ipbot runs
@@ -187,9 +188,13 @@ export async function lookupIp(value, env) {
   };
 }
 
-/** Full flat profile: location, network, intel flags, scores, history, rDNS and routing. */
+/** Opt in to the partner profile only when the deployment operator supplies an authorized Origin. */
+export const hasPartnerProfile = (env) => Boolean(env?.IPBOT_ORIGIN?.trim());
+
+/** Public health profile by default; full partner profile only after explicit configuration. */
 export async function ipProfile(value, env) {
   const ip = publicIp(value);
+  if (!hasPartnerProfile(env)) return publicHealthProfile(ip, base(env));
   const data = await ipbot(env, `/ip/profile/${encodeURIComponent(ip)}`);
   if (!sameIp(data?.ip, ip)) throw new Error("IP 数据源返回的地址不匹配");
   return data;

@@ -54,16 +54,20 @@ const dossierHeadLineClass =
 
 export function IpDetails({
   data,
+  stale = false,
   search,
   recent,
 }: {
   data: IpbotLookup;
+  stale?: boolean;
   search?: ReactNode;
   recent?: ReactNode;
 }) {
   const mobile = useIsMobile();
   const [hidden, setHidden] = useAtom(hideIpAtom);
   const d = data.profile;
+  const publicHealth = d._one_ip_source === "public-health";
+  const advanced = !publicHealth && !data.fallback && !stale;
   const threats = threatLabels(d, true);
   const profile = useMemo(() => ipProfile(d), [d]);
   const inbound = useIpLatency(d.ip);
@@ -101,20 +105,24 @@ export function IpDetails({
     );
   const seen = (value?: number) =>
     value ? new Date(value * 1000).toLocaleDateString() : "—";
+  const rawScore = publicHealth ? d.health_score : d.trust_score;
   const score =
-    typeof d.trust_score === "number" &&
-    Number.isFinite(d.trust_score) &&
-    d.trust_score >= 0 &&
-    d.trust_score <= 100
-      ? d.trust_score
+    typeof rawScore === "number" &&
+    Number.isFinite(rawScore) &&
+    rawScore >= 0 &&
+    rawScore <= 100
+      ? rawScore
       : null;
+  const checkedAt = d._one_ip_checked_at
+    ? Date.parse(d._one_ip_checked_at)
+    : NaN;
   const rpki: Record<string, string> = {
     valid: t("ip.valid"),
     invalid: t("ip.invalid"),
     notfound: t("ip.noRoaPublished"),
     unknown: t("common.unknown"),
   };
-  const perfect = score === 100;
+  const perfect = advanced && score === 100;
   const riskNotice = profile.risk?.severity === "notice";
   return (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 [&_[data-slot=card]]:min-w-0 [&_[data-slot=card]]:gap-1.5 [&_[data-slot=card]]:rounded-[14px] [&_[data-slot=card]]:border-0 [&_[data-slot=card]]:border-current [&_[data-slot=card]]:[box-shadow:none] [&_[data-slot=card]]:[--card-spacing:12px] max-md:[&_[data-slot=card]]:gap-1 max-md:[&_[data-slot=card]]:[--card-spacing:10px] [&_[data-slot=card-title]]:text-[14px] [&_[data-slot=card-title]]:font-semibold [&_[data-slot=card-title]]:text-foreground [&_:is([data-slot=table-row],[data-slot=table-header],[data-slot=table-cell])]:border-0 [&_:is([data-slot=table-row],[data-slot=table-header],[data-slot=table-cell])]:border-current">
@@ -167,7 +175,7 @@ export function IpDetails({
                 {[d.country, d.region, d.city, d.isp]
                   .filter(Boolean)
                   .filter((v, i, all) => all.indexOf(v) === i)
-                  .join(" · ")}
+                  .join(" · ") || t("common.unknown")}
               </span>
             </div>
           </div>
@@ -176,21 +184,23 @@ export function IpDetails({
               "flex flex-col-reverse items-center gap-1 px-2 text-[11px] whitespace-nowrap text-primary max-md:col-[2] max-md:row-[1] max-md:justify-self-end max-md:gap-1 max-md:text-[11px]",
               perfect ? "bg-transparent p-0 max-md:p-0" : "max-md:px-1",
             )}
-            style={{ color: ipScoreColor(score) }}
+            style={publicHealth ? undefined : { color: ipScoreColor(score) }}
             data-perfect-badge={perfect ? "" : undefined}
           >
             <span
-              data-perfect-label={score === 100 ? "" : undefined}
+              data-perfect-label={perfect ? "" : undefined}
               className={
                 perfect
                   ? "inline-flex items-center gap-1 rounded-[5px] border border-[#756348] bg-[#24272e] px-1.5 py-[3px] text-[10px] leading-[1.4] font-medium text-[#e3c68e] shadow-[inset_0_1px_0_rgba(255,240,193,0.24),0_2px_5px_rgba(0,0,0,0.4)] [text-shadow:0_1px_0_rgba(255,243,198,0.4),0_-1px_0_rgba(0,0,0,0.72),0_2px_4px_rgba(0,0,0,0.5)]"
                   : undefined
               }
             >
-              {score === 100 && <Crown size={13} aria-hidden="true" />}
-              {score === 100
-                ? t("common.perfectReputation")
-                : t("common.ipReputation")}
+              {perfect && <Crown size={13} aria-hidden="true" />}
+              {publicHealth
+                ? t("ip.publicHealthScore")
+                : perfect
+                  ? t("common.perfectReputation")
+                  : t("common.ipReputation")}
             </span>
             <strong
               className={cn(
@@ -201,16 +211,38 @@ export function IpDetails({
               )}
             >
               {score == null ? "—" : <NumberTicker value={score} />}
+              {publicHealth && score != null && (
+                <span className="text-[14px] text-muted-foreground">
+                  {" "}
+                  / 100
+                </span>
+              )}
             </strong>
           </div>
         </div>
-        <Suspense fallback={<div className={reputationScaleClass} />}>
-          <IpReputationScale profile={profile} />
-        </Suspense>
+        {publicHealth ? (
+          <div className="rounded-[10px] border border-current/15 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">
+              {t("ip.publicHealthSource")}
+            </p>
+            <p>{t("ip.publicHealthNotice")}</p>
+            {Number.isFinite(checkedAt) && (
+              <p className="mt-1">
+                {t("ip.publicHealthCheckedAt", [
+                  new Date(checkedAt).toLocaleString(),
+                ])}
+              </p>
+            )}
+          </div>
+        ) : advanced ? (
+          <Suspense fallback={<div className={reputationScaleClass} />}>
+            <IpReputationScale profile={profile} />
+          </Suspense>
+        ) : null}
         {search}
         {recent}
       </div>
-      {profile.risk && (
+      {advanced && profile.risk && (
         <div
           className={`flex items-start gap-2.5 rounded-[12px] border px-3.5 py-3 ${riskNotice ? "border-[#e4c88d] bg-[#fff6e5] text-[#805b16] dark:border-[#746039] dark:bg-[#30291d] dark:text-[#e5c995]" : "border-[#e8b7b7] bg-[#fff1f1] text-[#9b2727] dark:border-[#75404b] dark:bg-[#301f24] dark:text-[#f2b4ba]"}`}
           data-severity={profile.risk.severity}
@@ -241,28 +273,36 @@ export function IpDetails({
           </div>
         </div>
       )}
-      <Suspense
-        fallback={
-          <ToolCard title={t("common.ipProfile")}>
-            <div className="grid h-25 place-items-center text-[12px]">
-              <Pending>{t("ip.loadingProfileMap")}</Pending>
-            </div>
-          </ToolCard>
-        }
-      >
-        <IpProfileGraph
-          key={d.ip}
-          data={d}
-          profile={profile}
-          inbound={inbound}
-        />
-      </Suspense>
+      {advanced && (
+        <Suspense
+          fallback={
+            <ToolCard title={t("common.ipProfile")}>
+              <div className="grid h-25 place-items-center text-[12px]">
+                <Pending>{t("ip.loadingProfileMap")}</Pending>
+              </div>
+            </ToolCard>
+          }
+        >
+          <IpProfileGraph
+            key={d.ip}
+            data={d}
+            profile={profile}
+            inbound={inbound}
+          />
+        </Suspense>
+      )}
       <div className={factColumnsClass}>
         <ToolCard title={t("ip.networkAttributes")}>
           <IpFacts
             rows={[
               [t("ip.registeredCountry"), d.registered_country],
               [t("common.datacenter"), yesNo(d.is_datacenter)],
+              ...(publicHealth
+                ? ([[t("common.residentialIp"), yesNo(d.isResidential)]] as [
+                    string,
+                    ReactNode,
+                  ][])
+                : []),
               [t("common.mobileNetwork"), yesNo(d.is_mobile)],
               [t("ip.company"), d.company_name],
               [t("ip.datacenterName"), d.datacenter_name || "—"],
@@ -281,29 +321,35 @@ export function IpDetails({
             ]}
           />
         </ToolCard>
-        <ToolCard title={t("ip.technicalDetails")}>
-          <IpFacts
-            rows={[
-              [t("ip.addressType"), d.ip.includes(":") ? "IPv6" : "IPv4"],
-              [
-                t("ip.ipRange"),
-                d.range?.first && d.range?.last
-                  ? `${d.range.first} – ${d.range.last}`
-                  : undefined,
-              ],
-              [t("ip.addressCount"), number(d.range?.count)],
-              ["Bogon", riskFlag(d.is_bogon)],
-              ["PTR", d.rdns || "—"],
-              [
-                "RPKI",
-                d.rpki_status
-                  ? (rpki[d.rpki_status.toLowerCase()] ?? d.rpki_status)
-                  : t("common.unknown"),
-              ],
-            ]}
-          />
-        </ToolCard>
-        <ToolCard title={t("ip.riskSignals")}>
+        {!publicHealth && (
+          <ToolCard title={t("ip.technicalDetails")}>
+            <IpFacts
+              rows={[
+                [t("ip.addressType"), d.ip.includes(":") ? "IPv6" : "IPv4"],
+                [
+                  t("ip.ipRange"),
+                  d.range?.first && d.range?.last
+                    ? `${d.range.first} – ${d.range.last}`
+                    : undefined,
+                ],
+                [t("ip.addressCount"), number(d.range?.count)],
+                ["Bogon", riskFlag(d.is_bogon)],
+                ["PTR", d.rdns || "—"],
+                [
+                  "RPKI",
+                  d.rpki_status
+                    ? (rpki[d.rpki_status.toLowerCase()] ?? d.rpki_status)
+                    : t("common.unknown"),
+                ],
+              ]}
+            />
+          </ToolCard>
+        )}
+        <ToolCard
+          title={t(
+            publicHealth ? "ip.publicHealthRiskFlags" : "ip.riskSignals",
+          )}
+        >
           <IpFacts
             rows={[
               ["VPN", riskFlag(d.is_vpn)],
@@ -314,168 +360,181 @@ export function IpDetails({
             ]}
           />
         </ToolCard>
-        <ToolCard title={t("ip.ipIntelligenceThreatIndicators")}>
-          <IpFacts
-            rows={[
-              [
-                t("ip.threatFlags"),
-                Array.isArray(d.intelligence?.threats)
-                  ? threats.length
-                    ? chip(threats.join(" · "), "bad")
-                    : chip(t("ip.noApparentThreats"), "good")
-                  : chip(t("common.unknown")),
-              ],
-              [t("ip.abuseLevel"), d.intelligence?.abuser_level],
-            ]}
-          />
-        </ToolCard>
-      </div>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <ToolCard title={t("ip.locationSourceComparison")}>
-          {mobile ? (
-            data.sources.length ? (
-              <ul className="grid gap-2">
-                {data.sources.map((source, index) => (
-                  <li
-                    key={`${source.source}-${index}`}
-                    className="min-w-0 rounded-[8px] bg-muted p-2.5"
-                  >
-                    <span className="text-[11px] text-muted-foreground">
-                      {source.source}
-                    </span>
-                    <div className="mt-1 flex items-start gap-1.5 text-[13px] wrap-anywhere">
-                      <CountryFlag code={source.country_code} />
-                      <span>
-                        {[source.country, source.region, source.city]
-                          .filter(Boolean)
-                          .filter((value, i, all) => all.indexOf(value) === i)
-                          .join(" · ") || t("common.unknown")}
-                      </span>
-                    </div>
-                    {source.latitude != null && source.longitude != null && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        {t("ip.latitude")} {source.latitude} ·{" "}
-                        {t("ip.longitudeLabel")} {source.longitude}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {t("ip.noLocationDataObtained")}
-              </p>
-            )
-          ) : (
-            <DataTable<Geo>
-              className="min-w-0 max-w-full rounded-none bg-transparent overflow-x-auto overscroll-x-contain [&_:is(th,td)]:px-2.5 [&_:is(th,td)]:py-2 [&_:is(th,td)]:whitespace-nowrap [&_:is(th,td)]:[word-break:normal] [&_:is(th,td)]:wrap-normal [&_table]:table-auto"
-              columns={[
-                { accessorKey: "source", header: t("common.dataSource") },
-                {
-                  id: "location",
-                  header: t("common.location"),
-                  cell: ({ row }) => {
-                    const source = row.original;
-                    const place = [source.country, source.region, source.city]
-                      .filter(Boolean)
-                      .filter((value, i, all) => all.indexOf(value) === i)
-                      .join(" · ");
-                    return (
-                      <span
-                        className="flex min-w-0 items-center gap-1.5"
-                        title={place}
-                      >
-                        <CountryFlag code={source.country_code} />
-                        <span className="max-w-[200px] truncate">
-                          {place || t("common.unknown")}
-                        </span>
-                      </span>
-                    );
-                  },
-                },
-                {
-                  id: "coordinates",
-                  header: t("ip.coordinates"),
-                  cell: ({ row }) =>
-                    row.original.latitude != null &&
-                    row.original.longitude != null ? (
-                      <span className="text-muted-foreground tabular-nums">
-                        {row.original.latitude}, {row.original.longitude}
-                      </span>
-                    ) : (
-                      "—"
-                    ),
-                },
+        {!publicHealth && (
+          <ToolCard title={t("ip.ipIntelligenceThreatIndicators")}>
+            <IpFacts
+              rows={[
+                [
+                  t("ip.threatFlags"),
+                  Array.isArray(d.intelligence?.threats)
+                    ? threats.length
+                      ? chip(threats.join(" · "), "bad")
+                      : chip(t("ip.noApparentThreats"), "good")
+                    : chip(t("common.unknown")),
+                ],
+                [t("ip.abuseLevel"), d.intelligence?.abuser_level],
               ]}
-              data={data.sources}
-              empty={t("ip.noLocationDataObtained")}
-            />
-          )}
-        </ToolCard>
-        <LocationMap
-          geo={
-            data.sources.find(
-              (source) =>
-                source.latitude != null &&
-                source.longitude != null &&
-                source.latitude === data.geo.latitude &&
-                source.longitude === data.geo.longitude,
-            ) ?? data.geo
-          }
-        />
-      </div>
-      <IpLatency measurement={inbound} />
-      <div className={factColumnsClass}>
-        {!!d.related_domains?.length && (
-          <ToolCard title={t("ip.relatedDomains")}>
-            <IpFacts
-              rows={d.related_domains.map((item) => [item.domain, item.via])}
-            />
-          </ToolCard>
-        )}
-        {!!d.location_history?.length && (
-          <ToolCard title={t("ip.locationHistory")}>
-            <IpFacts
-              rows={d.location_history.map((row) => [
-                seen(row.seen_at),
-                [row.country, row.region, row.city].filter(Boolean).join(" · "),
-              ])}
-            />
-          </ToolCard>
-        )}
-        {!!d.asn_history?.length && (
-          <ToolCard title={t("ip.asnHistory")}>
-            <IpFacts
-              rows={d.asn_history.map((row) => [
-                seen(row.seen_at),
-                `AS${row.asn ?? "—"} · ${row.asn_org ?? "—"}`,
-              ])}
             />
           </ToolCard>
         )}
       </div>
-      <Suspense
-        fallback={
-          <ToolCard title={t("ip.bgpRouteTopology")}>
-            <div className={routeGraphStateClass}>
-              <Pending>{t("ip.readingRoutingData")}</Pending>
-            </div>
+      {!publicHealth && (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <ToolCard title={t("ip.locationSourceComparison")}>
+            {mobile ? (
+              data.sources.length ? (
+                <ul className="grid gap-2">
+                  {data.sources.map((source, index) => (
+                    <li
+                      key={`${source.source}-${index}`}
+                      className="min-w-0 rounded-[8px] bg-muted p-2.5"
+                    >
+                      <span className="text-[11px] text-muted-foreground">
+                        {source.source}
+                      </span>
+                      <div className="mt-1 flex items-start gap-1.5 text-[13px] wrap-anywhere">
+                        <CountryFlag code={source.country_code} />
+                        <span>
+                          {[source.country, source.region, source.city]
+                            .filter(Boolean)
+                            .filter((value, i, all) => all.indexOf(value) === i)
+                            .join(" · ") || t("common.unknown")}
+                        </span>
+                      </div>
+                      {source.latitude != null && source.longitude != null && (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {t("ip.latitude")} {source.latitude} ·{" "}
+                          {t("ip.longitudeLabel")} {source.longitude}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {t("ip.noLocationDataObtained")}
+                </p>
+              )
+            ) : (
+              <DataTable<Geo>
+                className="min-w-0 max-w-full rounded-none bg-transparent overflow-x-auto overscroll-x-contain [&_:is(th,td)]:px-2.5 [&_:is(th,td)]:py-2 [&_:is(th,td)]:whitespace-nowrap [&_:is(th,td)]:[word-break:normal] [&_:is(th,td)]:wrap-normal [&_table]:table-auto"
+                columns={[
+                  { accessorKey: "source", header: t("common.dataSource") },
+                  {
+                    id: "location",
+                    header: t("common.location"),
+                    cell: ({ row }) => {
+                      const source = row.original;
+                      const place = [source.country, source.region, source.city]
+                        .filter(Boolean)
+                        .filter((value, i, all) => all.indexOf(value) === i)
+                        .join(" · ");
+                      return (
+                        <span
+                          className="flex min-w-0 items-center gap-1.5"
+                          title={place}
+                        >
+                          <CountryFlag code={source.country_code} />
+                          <span className="max-w-[200px] truncate">
+                            {place || t("common.unknown")}
+                          </span>
+                        </span>
+                      );
+                    },
+                  },
+                  {
+                    id: "coordinates",
+                    header: t("ip.coordinates"),
+                    cell: ({ row }) =>
+                      row.original.latitude != null &&
+                      row.original.longitude != null ? (
+                        <span className="text-muted-foreground tabular-nums">
+                          {row.original.latitude}, {row.original.longitude}
+                        </span>
+                      ) : (
+                        "—"
+                      ),
+                  },
+                ]}
+                data={data.sources}
+                empty={t("ip.noLocationDataObtained")}
+              />
+            )}
           </ToolCard>
-        }
-      >
-        <IpRouteGraph
-          ip={d.ip}
-          currentAsn={d.asn}
-          currentAsnName={d.asOrganization}
-        />
-      </Suspense>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" asChild>
-          <Link to={`/ping/?host=${encodeURIComponent(d.ip)}`}>
-            {t("common.globalLatencyTest")}
-          </Link>
-        </Button>
-      </div>
+          <LocationMap
+            geo={
+              data.sources.find(
+                (source) =>
+                  source.latitude != null &&
+                  source.longitude != null &&
+                  source.latitude === data.geo.latitude &&
+                  source.longitude === data.geo.longitude,
+              ) ?? data.geo
+            }
+          />
+        </div>
+      )}
+      {advanced && (
+        <>
+          <IpLatency measurement={inbound} />
+          <div className={factColumnsClass}>
+            {!!d.related_domains?.length && (
+              <ToolCard title={t("ip.relatedDomains")}>
+                <IpFacts
+                  rows={d.related_domains.map((item) => [
+                    item.domain,
+                    item.via,
+                  ])}
+                />
+              </ToolCard>
+            )}
+            {!!d.location_history?.length && (
+              <ToolCard title={t("ip.locationHistory")}>
+                <IpFacts
+                  rows={d.location_history.map((row) => [
+                    seen(row.seen_at),
+                    [row.country, row.region, row.city]
+                      .filter(Boolean)
+                      .join(" · "),
+                  ])}
+                />
+              </ToolCard>
+            )}
+            {!!d.asn_history?.length && (
+              <ToolCard title={t("ip.asnHistory")}>
+                <IpFacts
+                  rows={d.asn_history.map((row) => [
+                    seen(row.seen_at),
+                    `AS${row.asn ?? "—"} · ${row.asn_org ?? "—"}`,
+                  ])}
+                />
+              </ToolCard>
+            )}
+          </div>
+          <Suspense
+            fallback={
+              <ToolCard title={t("ip.bgpRouteTopology")}>
+                <div className={routeGraphStateClass}>
+                  <Pending>{t("ip.readingRoutingData")}</Pending>
+                </div>
+              </ToolCard>
+            }
+          >
+            <IpRouteGraph
+              ip={d.ip}
+              currentAsn={d.asn}
+              currentAsnName={d.asOrganization}
+            />
+          </Suspense>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/ping/?host=${encodeURIComponent(d.ip)}`}>
+                {t("common.globalLatencyTest")}
+              </Link>
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

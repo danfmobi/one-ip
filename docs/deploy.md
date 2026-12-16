@@ -14,8 +14,9 @@
 
 IP 归属、网络、风险、WHOIS、全球 Ping 与服务状态数据全部来自 [ipbot](https://ipbot.net)，由 Worker 在服务端请求并在边缘缓存。
 
-- 无需 API Key。Worker 请求 ipbot 时带上 `Origin: https://ip.huzhihui.com`；`huzhihui.com` 在 ipbot 的白名单（`PARTNER_DOMAINS`）中，免会话、不限流，网络路由、WHOIS、全球 Ping 与服务状态都依赖它。部署在其他域名时用 `IPBOT_ORIGIN` 改成已加入白名单的来源，否则这些功能不可用，IP 归属与画像按 ipbot 默认额度限流。
+- 原项目的完整画像和高级接口依赖 ipbot 合作域名权限（`PARTNER_DOMAINS`）。原作者域名的授权不会随 Fork 自动继承。网络路由、WHOIS、全球 Ping 与服务状态需要获得相应授权；部署时仅将 `IPBOT_ORIGIN` 设置为自己已获授权的来源。
 - `IPBOT_API_URL`：可选，默认 `https://api.ipbot.net`，仅在自建 ipbot 或本地调试时修改。
+- 本分支的 IP 详情默认使用 ipbot 官方公开 `/api/ip/health?ip=…`，不会使用原作者的 Origin 去请求完整画像；无需 API Key。公开健康度与完整画像信誉分分开显示，缺失字段不能推断为安全。返回结果由 Worker 缓存，收到 429 时遵循上游退避提示（属于每个运行实例的尽力保护，不是跨实例全局配额）。完整画像仅用于明确已获授权的 `IPBOT_ORIGIN`；不要冒用其他域名或更换 IP 绕过限流。其他高级接口沿用原项目的配置和授权要求，公开健康度接口不替代其数据。
 
 浏览器检测出口 IP 时直接请求 `/api/me`：IPv4 用只有 A 记录的 `api4.ipbot.net`，IPv6 用经 Cloudflare 双栈的 `api.ipbot.net`；huzhihui.com 子域不限流，其他域名按 ipbot 默认额度限流。
 

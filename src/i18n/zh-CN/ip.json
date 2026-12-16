@@ -1,4 +1,10 @@
 {
+  "ip.publicHealthScore": "公开健康度评分",
+  "ip.publicHealthSource": "数据来源：IPBot 公开 Health API",
+  "ip.publicHealthNotice": "仅展示公开接口实际返回的数据。该健康度评分不是完整画像的 IP 信誉分；BGP、历史、应用适配评分等高级数据当前不可用。",
+  "ip.publicHealthCheckedAt": "接口查询时间：{0}",
+  "ip.publicHealthRiskFlags": "公开接口 · 风险标记",
+  "ip.previousResultNotice": "正在刷新或本次查询未成功。以下为之前保存的结果（本地获取时间：{0}），不是本次实时查询结果。",
   "ip.coordinates": "经纬度",
   "ip.latitude": "纬度",
   "ip.scenarios.differentEgress": "出口不同",

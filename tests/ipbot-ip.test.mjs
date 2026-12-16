@@ -173,3 +173,61 @@ test("home geo lookup only uses the same-origin ipbot route", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("public health data is identified separately from full reputation", () => {
+  const result = adaptIpbot(
+    ipbotProfileSchema.parse({
+      ip: "1.1.1.1",
+      _one_ip_source: "public-health",
+      _one_ip_checked_at: "2026-12-16T15:14:35.751758732Z",
+      health_score: 99,
+      country: "Australia",
+      is_datacenter: true,
+      is_vpn: false,
+      is_proxy: null,
+      // A public lookup does not provide a full reputation score.
+    }),
+  );
+  assert.equal(result.profile.health_score, 99);
+  assert.equal(result.profile.trust_score, undefined);
+  assert.equal(result.profile._one_ip_source, "public-health");
+  assert.equal(result.geo.source, "ipbot / Public Health API");
+  assert.equal(result.geo.latitude, undefined);
+  assert.equal(result.geo.country, "Australia");
+  assert.deepEqual(result.sources, []);
+  assert.equal(result.risk.available, true);
+  assert.equal(result.risk.vpn, false);
+  assert.equal(result.risk.proxy, undefined);
+});
+
+test("unknown public health risk data does not count as available", () => {
+  const result = adaptIpbot(
+    ipbotProfileSchema.parse({
+      ip: "1.1.1.1",
+      _one_ip_source: "public-health",
+      health_score: null,
+      is_vpn: null,
+      is_proxy: null,
+    }),
+  );
+  assert.equal(result.profile.health_score, undefined);
+  assert.equal(result.risk.available, false);
+  assert.equal(result.risk.vpn, undefined);
+});
+
+test("IP lookup does not send a second upstream request after rate limiting", async () => {
+  const { lookupIpWithFallback } = await import("../src/views/ip/api.ts");
+  const original = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return Response.json({ error: "外部数据源限流，请稍后重试" }, { status: 429 });
+  };
+  try {
+    await assert.rejects(lookupIpWithFallback("1.1.1.1"), { status: 429 });
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], /\/api\/ip\/profile\/1\.1\.1\.1$/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

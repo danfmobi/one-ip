@@ -1,4 +1,10 @@
 {
+  "ip.publicHealthScore": "Public health score",
+  "ip.publicHealthSource": "Source: IPBot public Health API",
+  "ip.publicHealthNotice": "Only data returned by the public endpoint is shown. Its health score is distinct from the full-profile IP reputation score. BGP, history, application suitability scores and other advanced data are unavailable.",
+  "ip.publicHealthCheckedAt": "API checked at: {0}",
+  "ip.publicHealthRiskFlags": "Public API · Risk flags",
+  "ip.previousResultNotice": "The lookup is refreshing or did not succeed. The results below were previously saved (local retrieval time: {0}); they are not a live result from this lookup.",
   "ip.coordinates": "Coordinates",
   "ip.latitude": "Latitude",
   "ip.scenarios.differentEgress": "Different egress",
