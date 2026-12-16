@@ -154,3 +154,5 @@ Claude 页面比较 `claude.ai` 与 `claude.com` 出口，并检查 DNS、WebRTC
 以上结果仅用于环境排查，不代表 Claude 官方判定、账号风险或封禁概率；页面不读取本机 Claude Code 配置，也不展示 Cloudflare 企业版 Bot Management 分数。
 
 社区友链：[LINUX DO](https://linux.do/) · 真诚、友善、团结、专业。
+
+> 预览验收：确认公开 IP 查询接口返回 HTTP 200，并正确展示数据来源。
