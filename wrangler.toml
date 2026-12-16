@@ -56,3 +56,19 @@ simple = { limit = 5, period = 60 }
 name = "ICON_LIMITER"
 namespace_id = "1003"
 simple = { limit = 180, period = 60 }
+
+# Isolated rate limits for Worker previews
+[[previews.ratelimits]]
+name = "API_LIMITER"
+namespace_id = "26121601"
+simple = { limit = 180, period = 60 }
+
+[[previews.ratelimits]]
+name = "ACTION_LIMITER"
+namespace_id = "26121602"
+simple = { limit = 5, period = 60 }
+
+[[previews.ratelimits]]
+name = "ICON_LIMITER"
+namespace_id = "26121603"
+simple = { limit = 180, period = 60 }
